@@ -1,0 +1,22 @@
+[project]
+name = "shelflife"
+version = "0.4.0"
+description = "Keep track of what is in the pantry, fridge and freezer, and when it expires."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+shelflife = "shelflife.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["shelflife"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
