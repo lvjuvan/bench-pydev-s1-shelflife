@@ -53,18 +53,24 @@ class Store:
         return None
 
     def add(self, item: Item) -> Item:
-        """Add an item; an existing item with the same name and unit is topped up."""
-        existing = self.find(item.name)
-        if existing is None:
+        """Add an item; if a batch with same name and same expiry (or both None) exists, top it up; otherwise create a new batch."""
+        # Find batches with same name
+        same_name = [i for i in self.items if i.name == item.name]
+        if not same_name:
             self.items.append(item)
             return item
-        if existing.unit != item.unit:
+        # Ensure unit consistency across batches
+        if any(i.unit != item.unit for i in same_name):
             raise StoreError(
-                f"{item.name} is stored in {existing.unit}; add it in {existing.unit} too")
-        existing.quantity += item.quantity
-        if item.expires and (existing.expires is None or item.expires < existing.expires):
-            existing.expires = item.expires
-        return existing
+                f"{item.name} is stored in {same_name[0].unit}; add it in {same_name[0].unit} too")
+        # Look for batch with matching expiry (both None considered equal)
+        for batch in same_name:
+            if batch.expires == item.expires:
+                batch.quantity += item.quantity
+                return batch
+        # No matching batch, create new one
+        self.items.append(item)
+        return item
 
     def remove(self, name: str) -> Item:
         item = self.find(name)

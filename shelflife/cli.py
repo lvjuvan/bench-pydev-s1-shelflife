@@ -8,11 +8,13 @@ import os
 import sys
 from datetime import date
 from pathlib import Path
+from typing import List, Tuple
 
 from . import __version__
 from .models import Item
 from .store import Store, StoreError
-from .units import UnitError, fmt_quantity, normalize
+from .units import UnitError, fmt_quantity, normalize, convert, compatible
+from .recipes import RecipeStore, Recipe, Ingredient
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
 
@@ -71,22 +73,43 @@ def cmd_list(store: Store, args) -> int:
 
 
 def cmd_use(store: Store, args) -> int:
-    item = store.find(args.name)
-    if item is None:
+    # Find all batches for the item
+    batches = [i for i in store.items if i.name == args.name]
+    if not batches:
         print(f"error: no such item: {args.name}", file=sys.stderr)
         return EXIT_FAIL
     unit = normalize(args.unit)
+    # Check unit compatibility
+    if not all(compatible(b.unit, unit) for b in batches):
+        print(f"error: unit {unit} incompatible with stored unit", file=sys.stderr)
+        return EXIT_USAGE
     amount = args.quantity
-    if amount > item.quantity:
-        print(f"error: only {fmt_quantity(item.quantity)} {item.unit} of {item.name} left",
+    # Total available in requested unit
+    total_avail = sum(convert(b.quantity, b.unit, unit) for b in batches)
+    if amount > total_avail:
+        print(f"error: only {fmt_quantity(total_avail)} {unit} of {args.name} left",
               file=sys.stderr)
         return EXIT_FAIL
-    item.quantity -= amount
-    if item.quantity <= 0:
-        store.remove(item.name)
-        print(f"used up: {item.name}")
+    # Sort batches: earliest expiry first, None last, then oldest added
+    batches.sort(key=lambda b: (b.expires is None, b.expires or date.max, b.added))
+    remaining = amount
+    for b in batches:
+        avail = convert(b.quantity, b.unit, unit)
+        take = min(avail, remaining)
+        # Reduce batch quantity accordingly
+        b.quantity = convert(avail - take, unit, b.unit)
+        remaining -= take
+        if b.quantity <= 0:
+            store.items.remove(b)  # remove this batch
+        if remaining <= 0:
+            break
+    # After consumption, report status
+    # Recompute remaining total
+    new_total = sum(convert(b.quantity, b.unit, unit) for b in store.items if b.name == args.name)
+    if new_total == 0:
+        print(f"used up: {args.name}")
     else:
-        print(f"left: {item.describe()}")
+        print(f"left: {fmt_quantity(new_total)} {unit}")
     store.save()
     return EXIT_OK
 
@@ -110,6 +133,118 @@ def cmd_expiring(store: Store, args) -> int:
         left = item.days_left(now)
         when = "EXPIRED" if left < 0 else ("today" if left == 0 else f"in {left} days")
         print(f"{when}: {item.describe()}")
+    return EXIT_OK
+
+# Recipe commands
+
+def parse_recipe_file(path: str) -> Recipe:
+    lines = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            lines.append(line)
+    name = ""
+    serves = 1
+    ingredients: List[Ingredient] = []
+    for line in lines:
+        if line.lower().startswith("name:"):
+            name = line.split(":", 1)[1].strip()
+        elif line.lower().startswith("serves:"):
+            serves = int(line.split(":", 1)[1].strip())
+        else:
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            unit = parts[-1]
+            qty = float(parts[-2])
+            ing_name = " ".join(parts[:-2])
+            ingredients.append(Ingredient(name=ing_name, quantity=qty, unit=unit))
+    if not name:
+        raise ValueError("recipe file missing name")
+    return Recipe(name=name, serves=serves, ingredients=ingredients)
+
+def cmd_recipe_add(store: Store, args) -> int:
+    # store not used; use separate recipe store
+    rs = RecipeStore()
+    try:
+        recipe = parse_recipe_file(args.file)
+    except Exception as e:
+        print(f"error: {e}", file=sys.stderr)
+        return EXIT_FAIL
+    rs.add(recipe)
+    print(f"added: {recipe.name}")
+    return EXIT_OK
+
+def cmd_recipe_list(store: Store, args) -> int:
+    rs = RecipeStore()
+    for name in rs.list_names():
+        print(name)
+    return EXIT_OK
+
+def can_cook_recipe(store: Store, recipe: Recipe, servings: int) -> Tuple[bool, List[str]]:
+    # returns (can_cook, missing_messages)
+    factor = servings / recipe.serves
+    missing = []
+    for ing in recipe.ingredients:
+        needed = ing.quantity * factor
+        # find batches
+        batches = [i for i in store.items if i.name == ing.name]
+        if not batches:
+            missing.append(f"missing: {ing.name} {fmt_quantity(needed)} {ing.unit}")
+            continue
+        if not all(compatible(b.unit, ing.unit) for b in batches):
+            missing.append(f"missing: {ing.name} {fmt_quantity(needed)} {ing.unit}")
+            continue
+        total = sum(convert(b.quantity, b.unit, ing.unit) for b in batches)
+        if total < needed:
+            short = needed - total
+            missing.append(f"missing: {ing.name} {fmt_quantity(short)} {ing.unit}")
+    return (len(missing) == 0, missing)
+
+def cmd_cook(store: Store, args) -> int:
+    rs = RecipeStore()
+    recipe = rs.find(args.name)
+    if recipe is None:
+        print(f"error: no such recipe: {args.name}", file=sys.stderr)
+        return EXIT_FAIL
+    servings = args.servings if args.servings is not None else recipe.serves
+    can, missing = can_cook_recipe(store, recipe, servings)
+    if not can:
+        for m in missing:
+            print(m, file=sys.stderr)
+        return EXIT_FAIL
+    # consume ingredients
+    factor = servings / recipe.serves
+    for ing in recipe.ingredients:
+        needed = ing.quantity * factor
+        # similar to use logic
+        batches = [i for i in store.items if i.name == ing.name]
+        batches.sort(key=lambda b: (b.expires is None, b.expires or date.max, b.added))
+        remaining = needed
+        for b in batches:
+            avail = convert(b.quantity, b.unit, ing.unit)
+            take = min(avail, remaining)
+            b.quantity = convert(avail - take, ing.unit, b.unit)
+            remaining -= take
+            if b.quantity <= 0:
+                store.items.remove(b)
+            if remaining <= 0:
+                break
+    store.save()
+    print(f"cooked: {recipe.name}")
+    return EXIT_OK
+
+def cmd_can_cook(store: Store, args) -> int:
+    rs = RecipeStore()
+    names = []
+    for recipe in rs.recipes:
+        can, _ = can_cook_recipe(store, recipe, recipe.serves)
+        if can:
+            names.append(recipe.name)
+    for n in sorted(names, key=str.lower):
+        print(n)
     return EXIT_OK
 
 
@@ -146,6 +281,21 @@ def build_parser() -> argparse.ArgumentParser:
     e = sub.add_parser("expiring", help="what expires soon (or already has)")
     e.add_argument("--days", "-d", type=int, default=3)
     e.set_defaults(func=cmd_expiring)
+
+    # recipe subcommands
+    r = sub.add_parser("recipe", help="manage recipes")
+    r_sub = r.add_subparsers(dest="subcommand", required=True)
+    ra = r_sub.add_parser("add", help="add a recipe from file")
+    ra.add_argument("file")
+    ra.set_defaults(func=cmd_recipe_add)
+    rl = r_sub.add_parser("list", help="list recipe names")
+    rl.set_defaults(func=cmd_recipe_list)
+    rc = r_sub.add_parser("cook", help="cook a recipe")
+    rc.add_argument("name")
+    rc.add_argument("--servings", type=int)
+    rc.set_defaults(func=cmd_cook)
+    cca = r_sub.add_parser("can-cook", help="list recipes that can be cooked now")
+    cca.set_defaults(func=cmd_can_cook)
     return p
 
 

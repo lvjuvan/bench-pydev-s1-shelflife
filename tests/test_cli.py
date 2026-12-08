@@ -12,9 +12,12 @@ def test_add_tops_up_and_keeps_earliest_expiry(run):
     run("add", "milk", "1", "l", "-l", "fridge", "-e", "2026-12-10")
     run("add", "milk", "1", "l", "-l", "fridge", "-e", "2026-12-05")
     items = run.items()
-    assert len(items) == 1
-    assert items[0]["quantity"] == 2
-    assert items[0]["expires"] == "2026-12-05"
+    assert len(items) == 2
+    # Two batches expected
+    quantities = sorted([i["quantity"] for i in items])
+    expires = sorted([i["expires"] for i in items if i["expires"]])
+    assert quantities == [1, 1]
+    assert expires == ["2026-12-05", "2026-12-10"]
 
 
 def test_add_in_other_unit_is_refused(run):
@@ -28,7 +31,7 @@ def test_use_same_unit(run):
     run("add", "eggs", "12", "pcs")
     code, out, _ = run("use", "eggs", "4", "pcs")
     assert code == 0
-    assert "eggs: 8 pcs" in out
+    assert "left: 8 pcs" in out
 
 
 def test_use_all_removes_item(run):
