@@ -12,7 +12,7 @@ from pathlib import Path
 from . import __version__
 from .models import Item
 from .store import Store, StoreError
-from .units import UnitError, fmt_quantity, normalize
+from .units import UnitError, fmt_quantity, normalize, convert
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
 
@@ -75,8 +75,13 @@ def cmd_use(store: Store, args) -> int:
     if item is None:
         print(f"error: no such item: {args.name}", file=sys.stderr)
         return EXIT_FAIL
+    # normalize unit and convert amount to item's unit
     unit = normalize(args.unit)
-    amount = args.quantity
+    try:
+        amount = convert(args.quantity, unit, item.unit)
+    except UnitError as e:
+        # propagate as usage error
+        raise e
     if amount > item.quantity:
         print(f"error: only {fmt_quantity(item.quantity)} {item.unit} of {item.name} left",
               file=sys.stderr)

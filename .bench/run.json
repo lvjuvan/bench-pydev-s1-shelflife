@@ -1,0 +1,12 @@
+{
+  "run": "pydev-s1-shelflife-easy-nemotron-super-opencode",
+  "model": "nemotron-super",
+  "client": "opencode",
+  "started": 1796724151,
+  "ended": 1796724991,
+  "minutes": 14,
+  "interventions": "0",
+  "outcome": "succeded, test pass",
+  "notes": "",
+  "base": "708efe87c4f7da8489630b499ebfffd234400752"
+}
