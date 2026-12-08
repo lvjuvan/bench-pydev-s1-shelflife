@@ -12,7 +12,7 @@ from pathlib import Path
 from . import __version__
 from .models import Item
 from .store import Store, StoreError
-from .units import UnitError, fmt_quantity, normalize
+from .units import UnitError, fmt_quantity, normalize, compatible, convert
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE = 0, 1, 2
 
@@ -75,12 +75,20 @@ def cmd_use(store: Store, args) -> int:
     if item is None:
         print(f"error: no such item: {args.name}", file=sys.stderr)
         return EXIT_FAIL
+    # Normalize the unit provided by the user
     unit = normalize(args.unit)
-    amount = args.quantity
+    # Ensure the unit is compatible with the stored item's unit
+    if not compatible(unit, item.unit):
+        print(f"error: cannot use {unit} with item stored in {item.unit}", file=sys.stderr)
+        return EXIT_USAGE
+    # Convert the requested amount to the item's unit
+    amount = convert(args.quantity, args.unit, item.unit)
+    # Check if enough quantity is available
     if amount > item.quantity:
         print(f"error: only {fmt_quantity(item.quantity)} {item.unit} of {item.name} left",
               file=sys.stderr)
         return EXIT_FAIL
+    # Subtract the amount and handle removal if depleted
     item.quantity -= amount
     if item.quantity <= 0:
         store.remove(item.name)
