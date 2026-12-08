@@ -1,0 +1,12 @@
+{
+  "run": "pydev-s1-shelflife-hard-nemotron-super-claude",
+  "model": "nemotron-super",
+  "client": "claude",
+  "started": 1796734893,
+  "ended": 1796735641,
+  "minutes": 12,
+  "interventions": "0",
+  "outcome": "Implemented batch management (separate batches by expiry, total quantity, consume logic) and added a recipe module with load/save functions. Updated CLI `use` command and  tests to reflect new batch behavior. Next: run the test suite to confirm everything passes. (turn off recaps in /config)",
+  "notes": "",
+  "base": "708efe87c4f7da8489630b499ebfffd234400752"
+}

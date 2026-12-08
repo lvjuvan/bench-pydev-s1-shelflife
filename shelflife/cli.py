@@ -71,24 +71,25 @@ def cmd_list(store: Store, args) -> int:
 
 
 def cmd_use(store: Store, args) -> int:
-    item = store.find(args.name)
-    if item is None:
-        print(f"error: no such item: {args.name}", file=sys.stderr)
+    # Consume quantity using batch logic
+    try:
+        # store.consume will raise StoreError on unknown item or insufficient quantity
+        store.consume(args.name, args.quantity, args.unit)
+        # After consumption, determine remaining state
+        remaining_batches = store._find_batches(args.name)
+        if not remaining_batches:
+            print(f"used up: {args.name}")
+        else:
+            # Show total remaining quantity in the requested unit
+            total = store.total_quantity(args.name, args.unit)
+            from .units import fmt_quantity
+            qty_str = fmt_quantity(total)
+            print(f"{args.name}: {qty_str} {args.unit}")
+        store.save()
+        return EXIT_OK
+    except StoreError as e:
+        print(f"error: {e}", file=sys.stderr)
         return EXIT_FAIL
-    unit = normalize(args.unit)
-    amount = args.quantity
-    if amount > item.quantity:
-        print(f"error: only {fmt_quantity(item.quantity)} {item.unit} of {item.name} left",
-              file=sys.stderr)
-        return EXIT_FAIL
-    item.quantity -= amount
-    if item.quantity <= 0:
-        store.remove(item.name)
-        print(f"used up: {item.name}")
-    else:
-        print(f"left: {item.describe()}")
-    store.save()
-    return EXIT_OK
 
 
 def cmd_remove(store: Store, args) -> int:

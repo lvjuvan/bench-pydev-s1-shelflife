@@ -8,13 +8,19 @@ def test_add_and_list(run):
     assert "flour: 1 kg (pantry, expires 2027-03-01)" in out
 
 
-def test_add_tops_up_and_keeps_earliest_expiry(run):
+def test_add_separate_batches_for_different_expiry(run):
+    # Adding same item with different expiry dates should create separate batches
     run("add", "milk", "1", "l", "-l", "fridge", "-e", "2026-12-10")
     run("add", "milk", "1", "l", "-l", "fridge", "-e", "2026-12-05")
     items = run.items()
-    assert len(items) == 1
-    assert items[0]["quantity"] == 2
-    assert items[0]["expires"] == "2026-12-05"
+    # Expect two batches for milk
+    assert len(items) == 2
+    # Find batch with earlier expiry
+    early = next(i for i in items if i["expires"] == "2026-12-05")
+    assert early["quantity"] == 1
+    # Find batch with later expiry
+    later = next(i for i in items if i["expires"] == "2026-12-10")
+    assert later["quantity"] == 1
 
 
 def test_add_in_other_unit_is_refused(run):
