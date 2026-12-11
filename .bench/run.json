@@ -1,0 +1,12 @@
+{
+  "run": "pydev-s1-shelflife-hard-gpt-oss-120b-opencode",
+  "model": "gpt-oss-120b",
+  "client": "opencode",
+  "started": 1797014815,
+  "ended": 1797014914,
+  "minutes": 1,
+  "interventions": "0",
+  "outcome": "done",
+  "notes": "",
+  "base": "708efe87c4f7da8489630b499ebfffd234400752"
+}
